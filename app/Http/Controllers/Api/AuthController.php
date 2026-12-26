@@ -7,6 +7,7 @@ use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -20,16 +21,24 @@ class AuthController extends Controller
             'password' => ['required', 'string', 'min:8'],
         ]);
 
-        $user = User::create([
+        $attributes = [
             'name' => $data['name'],
             'email' => strtolower($data['email']),
             'password' => Hash::make($data['password']),
-            'role' => 'guest', // Enforce guest role server-side
-            'provider' => 'local',
-            'two_fa_enabled' => false,
-            'is_active' => true,
-        ]);
+            'role' => 'guest',
+        ];
 
+        if (Schema::hasColumn('users', 'provider')) {
+            $attributes['provider'] = 'local';
+        }
+        if (Schema::hasColumn('users', 'two_fa_enabled')) {
+            $attributes['two_fa_enabled'] = false;
+        }
+        if (Schema::hasColumn('users', 'is_active')) {
+            $attributes['is_active'] = true;
+        }
+
+        $user = User::create($attributes);
         $token = $user->createToken('web')->plainTextToken;
 
         return response()->json([
@@ -54,12 +63,12 @@ class AuthController extends Controller
             ]);
         }
 
-        if (! $user->is_active) {
+        if (Schema::hasColumn('users', 'is_active') && ! $user->is_active) {
             return response()->json(['message' => 'Account is disabled.'], 403);
         }
 
         // 2-Step Verification for Admin & Owner
-        if ($user->two_fa_enabled) {
+        if (! empty($user->two_fa_enabled) && Schema::hasTable('auth_otps')) {
             $code = (string) random_int(100000, 999999);
             $challengeToken = Str::random(64);
 
@@ -80,7 +89,6 @@ class AuthController extends Controller
                 'expires_in' => 600,
             ];
 
-            // Expose OTP only in local dev so you can test without SMTP
             if (app()->environment('local')) {
                 $response['dev_otp'] = $code;
             }
@@ -88,7 +96,7 @@ class AuthController extends Controller
             return response()->json($response);
         }
 
-        $user->update(['last_login_at' => now()]);
+        $this->touchLastLogin($user);
         $token = $user->createToken('web')->plainTextToken;
 
         return response()->json([
@@ -104,6 +112,10 @@ class AuthController extends Controller
             'challenge_token' => ['required', 'string'],
             'code' => ['required', 'digits:6'],
         ]);
+
+        if (! Schema::hasTable('auth_otps')) {
+            return response()->json(['message' => '2FA storage is not configured.'], 500);
+        }
 
         $otp = DB::table('auth_otps')
             ->where('challenge_token', $data['challenge_token'])
@@ -129,7 +141,7 @@ class AuthController extends Controller
         ]);
 
         $user = User::findOrFail($otp->user_id);
-        $user->update(['last_login_at' => now()]);
+        $this->touchLastLogin($user);
         $token = $user->createToken('web')->plainTextToken;
 
         return response()->json([
@@ -152,16 +164,23 @@ class AuthController extends Controller
         return response()->json(['message' => 'Signed out successfully.']);
     }
 
+    private function touchLastLogin(User $user): void
+    {
+        if (Schema::hasColumn('users', 'last_login_at')) {
+            $user->forceFill(['last_login_at' => now()])->save();
+        }
+    }
+
     private function formatUser(User $user): array
     {
         return [
             'id' => $user->id,
             'name' => $user->name,
             'email' => $user->email,
-            'phone' => $user->phone,
+            'phone' => $user->phone ?? null,
             'role' => $user->role,
-            'provider' => $user->provider,
-            'twoFaEnabled' => (bool) $user->two_fa_enabled,
+            'provider' => $user->provider ?? 'local',
+            'twoFaEnabled' => (bool) ($user->two_fa_enabled ?? false),
         ];
     }
 }

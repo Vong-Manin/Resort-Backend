@@ -29,6 +29,7 @@ class User extends Authenticatable
         'two_fa_enabled',
         'is_active',
         'last_login_at',
+        'avatar'
     ];
 
     /**
