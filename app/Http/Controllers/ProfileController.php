@@ -1,0 +1,164 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use Cloudinary\Cloudinary;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
+
+class ProfileController extends Controller
+{
+    public function uploadAvatar(Request $request)
+    {
+        $request->validate([
+            'avatar' => 'required|image|mimes:jpeg,png,jpg,webp|max:2048',
+        ]);
+
+        $user = $request->user();
+        $cloudinary = new Cloudinary(env('CLOUDINARY_URL'));
+
+        // 1. Delete the old image from Cloudinary if one exists
+        if ($user->avatar_public_id) {
+            $cloudinary->uploadApi()->destroy($user->avatar_public_id);
+        }
+
+        // 2. Upload the new image to the "sea-breeze/avatars" folder
+        $result = $cloudinary->uploadApi()->upload(
+            $request->file('avatar')->getRealPath(),
+            [
+                'folder' => 'sea-breeze/avatars',
+                'transformation' => [
+                    'width' => 400,
+                    'height' => 400,
+                    'crop' => 'fill',
+                    'quality' => 'auto',
+                    'fetch_format' => 'auto',
+                ],
+            ]
+        );
+
+        // 3. Save the secure URL and public_id to the database
+        $user->update([
+            'avatar' => $result['secure_url'],
+            'avatar_public_id' => $result['public_id'],
+        ]);
+
+        return response()->json([
+            'message' => 'Avatar updated successfully',
+            'avatar' => $user->avatar,
+            'user' => $user,
+        ]);
+    }
+
+    public function sendPhoneOtp(Request $request)
+    {
+        $request->validate([
+            'phone' => 'required|string|min:8|max:20',
+        ]);
+
+        $phone = preg_replace('/\s+/', '', $request->phone);
+        $otp = (string) random_int(100000, 999999);
+
+        // Store OTP in cache for 5 minutes
+        Cache::put("phone_otp_{$request->user()->id}_{$phone}", $otp, now()->addMinutes(5));
+
+        // TODO: Connect your SMS provider (Twilio / PlasGate / MekongSMS) here.
+        // For local testing, check storage/logs/laravel.log for the generated code:
+        Log::info("OTP for {$phone}: {$otp}");
+
+        return response()->json([
+            'message' => 'Verification code sent.',
+            'phone' => $phone,
+        ]);
+    }
+
+    public function verifyPhoneOtp(Request $request)
+    {
+        $request->validate([
+            'phone' => 'required|string|min:8|max:20',
+            'code' => 'required|string|size:6',
+        ]);
+
+        $phone = preg_replace('/\s+/', '', $request->phone);
+        $cacheKey = "phone_otp_{$request->user()->id}_{$phone}";
+        $savedOtp = Cache::get($cacheKey);
+
+        if (!$savedOtp || $savedOtp !== $request->code) {
+            return response()->json([
+                'message' => 'Invalid or expired verification code.',
+            ], 422);
+        }
+
+        Cache::forget($cacheKey);
+
+        $user = $request->user();
+        $user->phone = $phone;
+        $user->phone_verified_at = now();
+        $user->save();
+
+        return response()->json([
+            'message' => 'Phone number verified successfully.',
+            'phone' => $user->phone,
+            'phone_verified_at' => $user->phone_verified_at,
+        ]);
+    }
+
+    public function sendEmailOtp(Request $request)
+    {
+        $user = $request->user();
+        $email = $request->input('email', $user->email);
+
+        if (!$email || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            return response()->json(['message' => 'Please enter a valid email address.'], 422);
+        }
+
+        $otp = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+        $cacheKey = 'email_otp_' . $user->id;
+
+        // Store OTP for 10 minutes
+        Cache::put($cacheKey, [
+            'code' => $otp,
+            'email' => $email,
+        ], now()->addMinutes(10));
+
+        Mail::raw(
+            "Your Sea Breeze Resort verification code is: {$otp}\n\nThis code will expire in 10 minutes.",
+            function ($message) use ($email) {
+                $message->to($email)
+                    ->subject('Sea Breeze Resort - Your Verification Code');
+            }
+        );
+
+        return response()->json([
+            'message' => 'Verification code sent to ' . $email,
+        ]);
+    }
+
+    public function verifyEmailOtp(Request $request)
+    {
+        $request->validate([
+            'otp' => 'required|digits:6',
+        ]);
+
+        $user = $request->user();
+        $cacheKey = 'email_otp_' . $user->id;
+        $data = Cache::get($cacheKey);
+
+        if (!$data || $data['code'] !== $request->input('otp')) {
+            return response()->json(['message' => 'Invalid or expired verification code.'], 422);
+        }
+
+        $user->email = $data['email'];
+        $user->email_verified_at = now();
+        $user->save();
+
+        Cache::forget($cacheKey);
+
+        return response()->json([
+            'message' => 'Email verified successfully!',
+            'user' => $user,
+        ]);
+    }
+}
