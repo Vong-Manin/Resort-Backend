@@ -19,16 +19,14 @@ class ProfileController extends Controller
         $user = $request->user();
         $cloudinary = new Cloudinary(env('CLOUDINARY_URL'));
 
-        // 1. Delete the old image from Cloudinary if one exists
-        if ($user->avatar_public_id) {
-            $cloudinary->uploadApi()->destroy($user->avatar_public_id);
-        }
-
-        // 2. Upload the new image to the "sea-breeze/avatars" folder
+        // Upload to "sea-breeze/avatars/user_{id}" and automatically overwrite the old image
         $result = $cloudinary->uploadApi()->upload(
             $request->file('avatar')->getRealPath(),
             [
                 'folder' => 'sea-breeze/avatars',
+                'public_id' => 'user_' . $user->id,
+                'overwrite' => true,
+                'invalidate' => true,
                 'transformation' => [
                     'width' => 400,
                     'height' => 400,
@@ -39,11 +37,11 @@ class ProfileController extends Controller
             ]
         );
 
-        // 3. Save the secure URL and public_id to the database
-        $user->update([
+        // Save the secure URL and public_id to the database
+        $user->forceFill([
             'avatar' => $result['secure_url'],
             'avatar_public_id' => $result['public_id'],
-        ]);
+        ])->save();
 
         return response()->json([
             'message' => 'Avatar updated successfully',
