@@ -1,5 +1,15 @@
 <?php
 
+/**
+ * OwnerController.php
+ * --------------------------------------------------------------------------
+ * Provides financial analytics, staff directory, audit logs, and expense
+ * management for the Property Owner Portal.
+ * Note: Owner-only access is enforced at the route level via
+ * middleware(['auth:sanctum', 'role:owner']) in routes/api/owner.php.
+ * --------------------------------------------------------------------------
+ */
+
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
@@ -8,16 +18,12 @@ use Illuminate\Support\Facades\DB;
 
 class OwnerController extends Controller
 {
-    private function ensureOwner(Request $request): void
+    /**
+     * Compute revenue, expenses, net profit, and occupancy metrics.
+     * Endpoint: GET /api/owner/analytics
+     */
+    public function analytics()
     {
-        abort_unless($request->user()?->role === 'owner', 403, 'Owner access required.');
-    }
-
-    // GET /api/owner/analytics
-    public function analytics(Request $request)
-    {
-        $this->ensureOwner($request);
-
         $revenue = (float) DB::table('reservations')
             ->where('status', '!=', 'Cancelled')
             ->sum('total');
@@ -46,41 +52,45 @@ class OwnerController extends Controller
         ]);
     }
 
-    // GET /api/owner/staff
-    public function listStaff(Request $request)
+    /**
+     * List all resort staff members.
+     * Endpoint: GET /api/owner/staff
+     */
+    public function listStaff()
     {
-        $this->ensureOwner($request);
-
         return response()->json([
             'data' => DB::table('staff')->orderBy('id')->get(),
         ]);
     }
 
-    // GET /api/owner/logs
-    public function listLogs(Request $request)
+    /**
+     * List the 50 most recent system activity logs.
+     * Endpoint: GET /api/owner/logs
+     */
+    public function listLogs()
     {
-        $this->ensureOwner($request);
-
         return response()->json([
             'data' => DB::table('activity_logs')->orderByDesc('id')->limit(50)->get(),
         ]);
     }
 
-    // GET /api/owner/expenses
-    public function listExpenses(Request $request)
+    /**
+     * List all recorded resort expenses ordered by date.
+     * Endpoint: GET /api/owner/expenses
+     */
+    public function listExpenses()
     {
-        $this->ensureOwner($request);
-
         return response()->json([
             'data' => DB::table('expenses')->orderByDesc('expense_date')->get(),
         ]);
     }
 
-    // POST /api/owner/expenses
+    /**
+     * Record a new resort expense.
+     * Endpoint: POST /api/owner/expenses
+     */
     public function storeExpense(Request $request)
     {
-        $this->ensureOwner($request);
-
         $data = $request->validate([
             'expense_date' => ['required', 'date'],
             'title' => ['required', 'string', 'max:160'],

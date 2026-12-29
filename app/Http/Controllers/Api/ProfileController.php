@@ -1,7 +1,20 @@
 <?php
 
-namespace App\Http\Controllers;
+/**
+ * ProfileController.php
+ * --------------------------------------------------------------------------
+ * Manages authenticated user profile updates:
+ * - Cloudinary avatar upload with automatic overwrite
+ * - Phone number OTP verification (cached for 5 minutes)
+ * - Email address OTP verification (cached for 10 minutes)
+ *
+ * All routes are protected by auth:sanctum in routes/api/guest.php.
+ * --------------------------------------------------------------------------
+ */
 
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
 use Cloudinary\Cloudinary;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -10,6 +23,10 @@ use Illuminate\Support\Facades\Mail;
 
 class ProfileController extends Controller
 {
+    /**
+     * Upload and resize user avatar to Cloudinary.
+     * Endpoint: POST /api/profile/avatar
+     */
     public function uploadAvatar(Request $request)
     {
         $request->validate([
@@ -19,7 +36,7 @@ class ProfileController extends Controller
         $user = $request->user();
         $cloudinary = new Cloudinary(env('CLOUDINARY_URL'));
 
-        // Upload to "sea-breeze/avatars/user_{id}" and automatically overwrite the old image
+        // Upload to "sea-breeze/avatars/user_{id}" and overwrite previous image
         $result = $cloudinary->uploadApi()->upload(
             $request->file('avatar')->getRealPath(),
             [
@@ -37,7 +54,6 @@ class ProfileController extends Controller
             ]
         );
 
-        // Save the secure URL and public_id to the database
         $user->forceFill([
             'avatar' => $result['secure_url'],
             'avatar_public_id' => $result['public_id'],
@@ -50,6 +66,10 @@ class ProfileController extends Controller
         ]);
     }
 
+    /**
+     * Generate and send a 6-digit phone verification OTP.
+     * Endpoint: POST /api/profile/phone/send-otp
+     */
     public function sendPhoneOtp(Request $request)
     {
         $request->validate([
@@ -62,8 +82,7 @@ class ProfileController extends Controller
         // Store OTP in cache for 5 minutes
         Cache::put("phone_otp_{$request->user()->id}_{$phone}", $otp, now()->addMinutes(5));
 
-        // TODO: Connect your SMS provider (Twilio / PlasGate / MekongSMS) here.
-        // For local testing, check storage/logs/laravel.log for the generated code:
+        // TODO: Integrate SMS provider (Twilio / PlasGate / MekongSMS) for production
         Log::info("OTP for {$phone}: {$otp}");
 
         return response()->json([
@@ -72,6 +91,10 @@ class ProfileController extends Controller
         ]);
     }
 
+    /**
+     * Verify the 6-digit phone OTP and save the verified phone number.
+     * Endpoint: POST /api/profile/phone/verify-otp
+     */
     public function verifyPhoneOtp(Request $request)
     {
         $request->validate([
@@ -83,7 +106,7 @@ class ProfileController extends Controller
         $cacheKey = "phone_otp_{$request->user()->id}_{$phone}";
         $savedOtp = Cache::get($cacheKey);
 
-        if (!$savedOtp || $savedOtp !== $request->code) {
+        if (! $savedOtp || $savedOtp !== $request->code) {
             return response()->json([
                 'message' => 'Invalid or expired verification code.',
             ], 422);
@@ -103,19 +126,23 @@ class ProfileController extends Controller
         ]);
     }
 
+    /**
+     * Generate and email a 6-digit verification code.
+     * Endpoint: POST /api/profile/send-email-otp
+     */
     public function sendEmailOtp(Request $request)
     {
         $user = $request->user();
         $email = $request->input('email', $user->email);
 
-        if (!$email || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        if (! $email || ! filter_var($email, FILTER_VALIDATE_EMAIL)) {
             return response()->json(['message' => 'Please enter a valid email address.'], 422);
         }
 
         $otp = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
         $cacheKey = 'email_otp_' . $user->id;
 
-        // Store OTP for 10 minutes
+        // Store OTP in cache for 10 minutes
         Cache::put($cacheKey, [
             'code' => $otp,
             'email' => $email,
@@ -134,6 +161,10 @@ class ProfileController extends Controller
         ]);
     }
 
+    /**
+     * Verify the 6-digit email OTP and update the user's verified email.
+     * Endpoint: POST /api/profile/verify-email-otp
+     */
     public function verifyEmailOtp(Request $request)
     {
         $request->validate([
@@ -144,7 +175,7 @@ class ProfileController extends Controller
         $cacheKey = 'email_otp_' . $user->id;
         $data = Cache::get($cacheKey);
 
-        if (!$data || $data['code'] !== $request->input('otp')) {
+        if (! $data || $data['code'] !== $request->input('otp')) {
             return response()->json(['message' => 'Invalid or expired verification code.'], 422);
         }
 

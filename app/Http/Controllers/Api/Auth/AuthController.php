@@ -1,6 +1,14 @@
 <?php
 
-namespace App\Http\Controllers\Api;
+/**
+ * AuthController.php
+ * --------------------------------------------------------------------------
+ * Handles local authentication, 2-Step Verification (2FA), password resets,
+ * and Sanctum token lifecycle for Sea Breeze Resort.
+ * --------------------------------------------------------------------------
+ */
+
+namespace App\Http\Controllers\Api\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
@@ -15,6 +23,10 @@ use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
 {
+    /**
+     * Register a new guest account and issue a Sanctum Bearer token.
+     * Endpoint: POST /api/auth/register
+     */
     public function register(Request $request)
     {
         $data = $request->validate([
@@ -23,6 +35,7 @@ class AuthController extends Controller
             'password' => ['required', 'string', 'min:8'],
         ]);
 
+        // Force role to 'guest' to prevent privilege escalation via mass assignment
         $attributes = [
             'name' => $data['name'],
             'email' => strtolower($data['email']),
@@ -50,6 +63,10 @@ class AuthController extends Controller
         ], 201);
     }
 
+    /**
+     * Authenticate user credentials and either trigger 2FA or issue a token.
+     * Endpoint: POST /api/auth/login
+     */
     public function login(Request $request)
     {
         $data = $request->validate([
@@ -69,7 +86,7 @@ class AuthController extends Controller
             return response()->json(['message' => 'Account is disabled.'], 403);
         }
 
-        // 2-Step Verification for Admin & Owner
+        // 2-Step Verification for accounts with 2FA enabled (Admin & Owner)
         if (! empty($user->two_fa_enabled) && Schema::hasTable('auth_otps')) {
             $code = (string) random_int(100000, 999999);
             $challengeToken = Str::random(64);
@@ -91,6 +108,7 @@ class AuthController extends Controller
                 'expires_in' => 600,
             ];
 
+            // Expose OTP only in local development for easier testing
             if (app()->environment('local')) {
                 $response['dev_otp'] = $code;
             }
@@ -108,6 +126,10 @@ class AuthController extends Controller
         ]);
     }
 
+    /**
+     * Verify a 6-digit 2FA OTP code and issue a Sanctum token.
+     * Endpoint: POST /api/auth/verify-2fa
+     */
     public function verify2fa(Request $request)
     {
         $data = $request->validate([
@@ -134,6 +156,7 @@ class AuthController extends Controller
 
         if (! Hash::check($data['code'], $otp->code_hash)) {
             DB::table('auth_otps')->where('id', $otp->id)->increment('attempts');
+
             return response()->json(['message' => 'Invalid verification code.'], 422);
         }
 
@@ -152,6 +175,10 @@ class AuthController extends Controller
         ]);
     }
 
+    /**
+     * Send a password reset link with anti-enumeration and a 60s cooldown.
+     * Endpoint: POST /api/auth/forgot-password
+     */
     public function forgotPassword(Request $request)
     {
         $data = $request->validate([
@@ -163,7 +190,7 @@ class AuthController extends Controller
 
         $user = User::where('email', $email)->first();
 
-        // Anti-enumeration: always return the same success response
+        // Anti-enumeration: always return the same response whether email exists or not
         if (! $user) {
             return response()->json(['message' => $genericMessage]);
         }
@@ -172,6 +199,7 @@ class AuthController extends Controller
         $existing = DB::table('password_reset_tokens')->where('email', $email)->first();
         if ($existing && Carbon::parse($existing->created_at)->addSeconds(60)->isFuture()) {
             $secondsLeft = (int) now()->diffInSeconds(Carbon::parse($existing->created_at)->addSeconds(60));
+
             return response()->json([
                 'message' => "Please wait {$secondsLeft} seconds before requesting another reset link.",
             ], 429);
@@ -201,6 +229,10 @@ class AuthController extends Controller
         return response()->json(['message' => $genericMessage]);
     }
 
+    /**
+     * Reset the user's password, revoke old tokens, and issue a fresh session.
+     * Endpoint: POST /api/auth/reset-password
+     */
     public function resetPassword(Request $request)
     {
         $data = $request->validate([
@@ -221,6 +253,7 @@ class AuthController extends Controller
         // 30-minute expiry window
         if (Carbon::parse($record->created_at)->addMinutes(30)->isPast()) {
             DB::table('password_reset_tokens')->where('email', $email)->delete();
+
             return response()->json([
                 'message' => 'This password reset link has expired. Please request a new one.',
             ], 422);
@@ -250,6 +283,10 @@ class AuthController extends Controller
         ]);
     }
 
+    /**
+     * Return the currently authenticated user profile.
+     * Endpoint: GET /api/auth/me (auth:sanctum)
+     */
     public function me(Request $request)
     {
         return response()->json([
@@ -257,6 +294,10 @@ class AuthController extends Controller
         ]);
     }
 
+    /**
+     * Revoke the current Sanctum access token.
+     * Endpoint: POST /api/auth/logout (auth:sanctum)
+     */
     public function logout(Request $request)
     {
         $request->user()->currentAccessToken()?->delete();
@@ -264,6 +305,9 @@ class AuthController extends Controller
         return response()->json(['message' => 'Signed out successfully.']);
     }
 
+    /**
+     * Update the user's last_login_at timestamp if the column exists.
+     */
     private function touchLastLogin(User $user): void
     {
         if (Schema::hasColumn('users', 'last_login_at')) {
@@ -271,6 +315,9 @@ class AuthController extends Controller
         }
     }
 
+    /**
+     * Standardize user JSON payload returned to the frontend.
+     */
     private function formatUser(User $user): array
     {
         return [
