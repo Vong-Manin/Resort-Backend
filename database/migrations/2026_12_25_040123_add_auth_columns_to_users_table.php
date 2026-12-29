@@ -8,6 +8,9 @@ return new class extends Migration {
     public function up(): void
     {
         Schema::table('users', function (Blueprint $table) {
+            if (! Schema::hasColumn('users', 'role')) {
+                $table->string('role')->default('guest')->after('password');
+            }
             if (! Schema::hasColumn('users', 'provider')) {
                 $table->string('provider')->default('local')->after('role');
             }
@@ -23,7 +26,12 @@ return new class extends Migration {
     public function down(): void
     {
         Schema::table('users', function (Blueprint $table) {
-            $table->dropColumn(['provider', 'two_fa_enabled', 'is_active']);
+            $columns = ['role', 'provider', 'two_fa_enabled', 'is_active'];
+            $existing = array_filter($columns, fn ($col) => Schema::hasColumn('users', $col));
+
+            if (! empty($existing)) {
+                $table->dropColumn($existing);
+            }
         });
     }
 };
