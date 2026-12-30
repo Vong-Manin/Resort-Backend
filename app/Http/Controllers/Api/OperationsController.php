@@ -4,14 +4,16 @@
  * OperationsController.php
  * --------------------------------------------------------------------------
  * Handles Front Desk guest requests and resort inventory management.
- * Note: Role authorization (admin, owner) is enforced at the route level
- * via middleware('role:admin,owner') in routes/api/admin.php.
+ * Notification rules:
+ * - Guest submits /contact inquiry -> Notify Admin & Owner (NOT the guest).
+ * - Admin/Owner updates inquiry status -> Notify the Guest who submitted it.
  * --------------------------------------------------------------------------
  */
 
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Services\NotificationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -44,8 +46,9 @@ class OperationsController extends Controller
             'reservation_id' => ['nullable', 'exists:reservations,id'],
         ]);
 
+        $code = 'REQ-' . random_int(1000, 9999);
         $id = DB::table('guest_requests')->insertGetId([
-            'code' => 'REQ-' . random_int(1000, 9999),
+            'code' => $code,
             'reservation_id' => $data['reservation_id'] ?? null,
             'room_id' => $data['room_id'] ?? null,
             'guest_name' => $data['guest_name'],
@@ -57,6 +60,22 @@ class OperationsController extends Controller
             'created_at' => now(),
             'updated_at' => now(),
         ]);
+
+        // Notify Front Desk (admin) & Owner — never notify the guest about their own inquiry
+        $staffIds = DB::table('users')
+            ->whereIn('role', ['admin', 'owner'])
+            ->pluck('id');
+
+        foreach ($staffIds as $staffId) {
+            NotificationService::createForUser(
+                $staffId,
+                'inquiry',
+                "New Inquiry from {$data['guest_name']} ({$code})",
+                $data['note'],
+                'admin',
+                'requests'
+            );
+        }
 
         return response()->json(['data' => DB::table('guest_requests')->find($id)], 201);
     }
@@ -71,11 +90,32 @@ class OperationsController extends Controller
             'status' => ['required', 'in:Open,In Progress,Resolved'],
         ]);
 
+        $existing = DB::table('guest_requests')->find($id);
+        if (! $existing) {
+            return response()->json(['message' => 'Request not found.'], 404);
+        }
+
         DB::table('guest_requests')->where('id', $id)->update([
             'status' => $data['status'],
             'resolved_at' => $data['status'] === 'Resolved' ? now() : null,
             'updated_at' => now(),
         ]);
+
+        // Notify the guest when Front Desk updates their inquiry status
+        if ($existing->status !== $data['status'] && ! empty($existing->guest_email)) {
+            $guestUserId = DB::table('users')
+                ->where('email', $existing->guest_email)
+                ->value('id');
+
+            NotificationService::createForUser(
+                $guestUserId,
+                'inquiry',
+                "Inquiry {$data['status']} ({$existing->code})",
+                "Our Front Desk updated your inquiry to: {$data['status']}.",
+                'contact',
+                null
+            );
+        }
 
         return response()->json(['data' => DB::table('guest_requests')->find($id)]);
     }
