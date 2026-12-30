@@ -1,8 +1,16 @@
 <?php
 
+/**
+ * User.php
+ * --------------------------------------------------------------------------
+ * Authenticated user model for Sea Breeze Resort (Guest, Admin, Owner).
+ * Persists contact details (`country`, `phone`, `phone_verified_at`),
+ * Cloudinary avatar metadata, and 2FA / OAuth fields.
+ * --------------------------------------------------------------------------
+ */
+
 namespace App\Models;
 
-// use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
@@ -21,15 +29,15 @@ class User extends Authenticatable
     protected $fillable = [
         'name',
         'email',
+        'country',
         'phone',
-        'password',
+        'avatar',
+        'avatar_public_id',
         'role',
         'provider',
-        'provider_id',
         'two_fa_enabled',
         'is_active',
-        'last_login_at',
-        'avatar'
+        'password',
     ];
 
     /**
@@ -51,10 +59,11 @@ class User extends Authenticatable
     {
         return [
             'email_verified_at' => 'datetime',
-            'last_login_at' => 'datetime',
-            'password' => 'hashed',
-            'two_fa_enabled' => 'boolean',
-            'is_active' => 'boolean',
+            'phone_verified_at' => 'datetime',
+            'last_login_at'     => 'datetime',
+            'password'          => 'hashed',
+            'two_fa_enabled'    => 'boolean',
+            'is_active'         => 'boolean',
         ];
     }
 }

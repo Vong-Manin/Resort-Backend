@@ -4,6 +4,7 @@
  * ProfileController.php
  * --------------------------------------------------------------------------
  * Manages authenticated user profile updates:
+ * - General profile updates (name, country, phone)
  * - Cloudinary avatar upload with automatic overwrite
  * - Phone number OTP verification (cached for 5 minutes)
  * - Email address OTP verification (cached for 10 minutes)
@@ -23,6 +24,39 @@ use Illuminate\Support\Facades\Mail;
 
 class ProfileController extends Controller
 {
+    /**
+     * Update authenticated user's basic profile information.
+     * Endpoint: PUT /api/profile
+     */
+    public function update(Request $request)
+    {
+        $data = $request->validate([
+            'name'    => ['required', 'string', 'max:255'],
+            'country' => ['nullable', 'string', 'max:100'],
+            'phone'   => ['nullable', 'string', 'max:30'],
+        ]);
+
+        $user = $request->user();
+        $normalizedPhone = isset($data['phone']) && $data['phone'] !== ''
+            ? preg_replace('/\s+/', '', $data['phone'])
+            : null;
+
+        // If the phone number changed, clear previous verification timestamp
+        $phoneChanged = $normalizedPhone !== $user->phone;
+
+        $user->forceFill([
+            'name'    => trim($data['name']),
+            'country' => $data['country'] ?? $user->country,
+            'phone'   => $normalizedPhone,
+            ...($phoneChanged ? ['phone_verified_at' => null] : []),
+        ])->save();
+
+        return response()->json([
+            'message' => 'Profile updated successfully.',
+            'user'    => $user->fresh(),
+        ]);
+    }
+
     /**
      * Upload and resize user avatar to Cloudinary.
      * Endpoint: POST /api/profile/avatar
