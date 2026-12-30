@@ -1,5 +1,14 @@
 <?php
 
+/**
+ * OperationsController.php
+ * --------------------------------------------------------------------------
+ * Handles Front Desk guest requests and resort inventory management.
+ * Note: Role authorization (admin, owner) is enforced at the route level
+ * via middleware('role:admin,owner') in routes/api/admin.php.
+ * --------------------------------------------------------------------------
+ */
+
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
@@ -8,20 +17,21 @@ use Illuminate\Support\Facades\DB;
 
 class OperationsController extends Controller
 {
-    // --- GUEST REQUESTS ---
-    // GET /api/requests (Admin / Owner)
-    public function listRequests(Request $request)
+    /**
+     * List all guest requests (Admin / Owner only via route middleware).
+     * Endpoint: GET /api/requests
+     */
+    public function listRequests()
     {
-        if (! in_array($request->user()->role, ['admin', 'owner'], true)) {
-            return response()->json(['message' => 'Forbidden.'], 403);
-        }
-
         return response()->json([
             'data' => DB::table('guest_requests')->orderByDesc('id')->get(),
         ]);
     }
 
-    // POST /api/requests (Public contact form or guest request)
+    /**
+     * Submit a new guest concierge or contact request (Public).
+     * Endpoint: POST /api/requests
+     */
     public function storeRequest(Request $request)
     {
         $data = $request->validate([
@@ -51,13 +61,12 @@ class OperationsController extends Controller
         return response()->json(['data' => DB::table('guest_requests')->find($id)], 201);
     }
 
-    // PATCH /api/requests/{id} (Admin / Owner)
+    /**
+     * Update the status of a guest request (Admin / Owner only via route middleware).
+     * Endpoint: PATCH /api/requests/{id}
+     */
     public function updateRequest(Request $request, int $id)
     {
-        if (! in_array($request->user()->role, ['admin', 'owner'], true)) {
-            return response()->json(['message' => 'Forbidden.'], 403);
-        }
-
         $data = $request->validate([
             'status' => ['required', 'in:Open,In Progress,Resolved'],
         ]);
@@ -71,26 +80,23 @@ class OperationsController extends Controller
         return response()->json(['data' => DB::table('guest_requests')->find($id)]);
     }
 
-    // --- INVENTORY ---
-    // GET /api/inventory (Admin / Owner)
-    public function listInventory(Request $request)
+    /**
+     * List all inventory items (Admin / Owner only via route middleware).
+     * Endpoint: GET /api/inventory
+     */
+    public function listInventory()
     {
-        if (! in_array($request->user()->role, ['admin', 'owner'], true)) {
-            return response()->json(['message' => 'Forbidden.'], 403);
-        }
-
         return response()->json([
             'data' => DB::table('inventory_items')->orderBy('name')->get(),
         ]);
     }
 
-    // PATCH /api/inventory/{id} (Admin / Owner)
+    /**
+     * Update stock quantity for an inventory item (Admin / Owner only via route middleware).
+     * Endpoint: PATCH /api/inventory/{id}
+     */
     public function updateInventory(Request $request, int $id)
     {
-        if (! in_array($request->user()->role, ['admin', 'owner'], true)) {
-            return response()->json(['message' => 'Forbidden.'], 403);
-        }
-
         $data = $request->validate([
             'qty' => ['required', 'integer', 'min:0'],
         ]);

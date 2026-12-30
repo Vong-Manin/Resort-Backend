@@ -1,5 +1,13 @@
 <?php
 
+/**
+ * RoomController.php
+ * --------------------------------------------------------------------------
+ * Public catalog endpoints for browsing resort suites and private villas,
+ * with optional filtering by category, tier, guest capacity, and date range.
+ * --------------------------------------------------------------------------
+ */
+
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
@@ -8,7 +16,10 @@ use Illuminate\Support\Facades\DB;
 
 class RoomController extends Controller
 {
-    // GET /api/rooms?check_in=2026-12-20&check_out=2026-12-22&guests=2&category=Villa&tier=Luxury
+    /**
+     * List available rooms with optional filters.
+     * Endpoint: GET /api/rooms?check_in=2026-12-20&check_out=2026-12-22&guests=2
+     */
     public function index(Request $request)
     {
         $query = DB::table('rooms');
@@ -25,7 +36,7 @@ class RoomController extends Controller
             $query->where('capacity', '>=', (int) $request->input('guests'));
         }
 
-        // Hide rooms that already have overlapping active bookings
+        // Exclude rooms that already have overlapping active bookings
         if ($request->filled('check_in') && $request->filled('check_out')) {
             $checkIn = $request->input('check_in');
             $checkOut = $request->input('check_out');
@@ -47,7 +58,10 @@ class RoomController extends Controller
         return response()->json(['data' => $rooms]);
     }
 
-    // GET /api/rooms/{idOrCode}
+    /**
+     * Retrieve a single room by numeric ID or room code.
+     * Endpoint: GET /api/rooms/{idOrCode}
+     */
     public function show(string $idOrCode)
     {
         $room = DB::table('rooms')
@@ -62,6 +76,9 @@ class RoomController extends Controller
         return response()->json(['data' => $this->formatRoom($room)]);
     }
 
+    /**
+     * Transform a database room row into a clean JSON object.
+     */
     private function formatRoom(object $r): array
     {
         $price = (float) ($r->price_per_night ?? 0);

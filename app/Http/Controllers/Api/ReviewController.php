@@ -1,5 +1,15 @@
 <?php
 
+/**
+ * ReviewController.php
+ * --------------------------------------------------------------------------
+ * Handles public reading and authenticated CRUD for guest reviews.
+ * - Authentication is enforced at the route level (routes/api/guest.php).
+ * - Ownership (IDOR protection) is checked here in update() and destroy()
+ *   so users can only modify their own reviews (unless admin/owner).
+ * --------------------------------------------------------------------------
+ */
+
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
@@ -8,35 +18,24 @@ use Illuminate\Http\Request;
 
 class ReviewController extends Controller
 {
-    // GET /api/reviews
+    /**
+     * List all guest reviews (Public).
+     * Endpoint: GET /api/reviews
+     */
     public function index()
     {
         $reviews = Review::with('user:id,name,avatar')
             ->latest('id')
             ->get()
-            ->map(function ($rev) {
-                $avatar = $rev->user?->avatar;
-                return [
-                    'id'         => $rev->id,
-                    'code'       => $rev->code,
-                    'user_id'    => $rev->user_id,
-                    'author'     => $rev->author,
-                    'initials'   => $rev->initials,
-                    'avatar'     => $avatar ? (str_starts_with($avatar, 'http') ? $avatar : asset('storage/' . $avatar)) : null,
-                    'country'    => $rev->country,
-                    'suite'      => $rev->suite,
-                    'date'       => $rev->review_date,
-                    'rating'     => (int) $rev->rating,
-                    'categories' => is_array($rev->categories) ? $rev->categories : [$rev->categories],
-                    'quote'      => $rev->quote,
-                    'createdAt'  => $rev->created_at?->timestamp * 1000,
-                ];
-            });
+            ->map(fn ($rev) => $this->formatReview($rev, $rev->user?->avatar));
 
         return response()->json($reviews);
     }
 
-    // POST /api/reviews
+    /**
+     * Create a new review for the authenticated guest.
+     * Endpoint: POST /api/reviews (auth:sanctum)
+     */
     public function store(Request $request)
     {
         $data = $request->validate([
@@ -69,31 +68,19 @@ class ReviewController extends Controller
             'quote'       => trim($data['quote']),
         ]);
 
-        $avatar = $user->avatar;
-
-        return response()->json([
-            'id'         => $review->id,
-            'code'       => $review->code,
-            'user_id'    => $review->user_id,
-            'author'     => $review->author,
-            'initials'   => $review->initials,
-            'avatar'     => $avatar ? (str_starts_with($avatar, 'http') ? $avatar : asset('storage/' . $avatar)) : null,
-            'country'    => $review->country,
-            'suite'      => $review->suite,
-            'date'       => $review->review_date,
-            'rating'     => (int) $review->rating,
-            'categories' => $review->categories,
-            'quote'      => $review->quote,
-            'createdAt'  => $review->created_at?->timestamp * 1000,
-        ], 201);
+        return response()->json($this->formatReview($review, $user->avatar), 201);
     }
 
-    // PATCH /api/reviews/{id}
+    /**
+     * Update an existing review (Owner of the review, or Admin/Owner).
+     * Endpoint: PATCH /api/reviews/{id} (auth:sanctum)
+     */
     public function update(Request $request, int $id)
     {
         $review = Review::findOrFail($id);
         $user = $request->user();
 
+        // Ownership check (IDOR protection)
         if ($review->user_id !== $user->id && ! in_array($user->role, ['admin', 'owner'], true)) {
             return response()->json(['message' => 'Forbidden.'], 403);
         }
@@ -114,31 +101,19 @@ class ReviewController extends Controller
             'quote'      => trim($data['quote']),
         ]);
 
-        $avatar = $review->user?->avatar;
-
-        return response()->json([
-            'id'         => $review->id,
-            'code'       => $review->code,
-            'user_id'    => $review->user_id,
-            'author'     => $review->author,
-            'initials'   => $review->initials,
-            'avatar'     => $avatar ? (str_starts_with($avatar, 'http') ? $avatar : asset('storage/' . $avatar)) : null,
-            'country'    => $review->country,
-            'suite'      => $review->suite,
-            'date'       => $review->review_date,
-            'rating'     => (int) $review->rating,
-            'categories' => $review->categories,
-            'quote'      => $review->quote,
-            'createdAt'  => $review->created_at?->timestamp * 1000,
-        ]);
+        return response()->json($this->formatReview($review, $review->user?->avatar));
     }
 
-    // DELETE /api/reviews/{id}
+    /**
+     * Delete a review (Owner of the review, or Admin/Owner).
+     * Endpoint: DELETE /api/reviews/{id} (auth:sanctum)
+     */
     public function destroy(Request $request, int $id)
     {
         $review = Review::findOrFail($id);
         $user = $request->user();
 
+        // Ownership check (IDOR protection)
         if ($review->user_id !== $user->id && ! in_array($user->role, ['admin', 'owner'], true)) {
             return response()->json(['message' => 'Forbidden.'], 403);
         }
@@ -146,5 +121,27 @@ class ReviewController extends Controller
         $review->delete();
 
         return response()->json(['deleted' => true, 'id' => $id]);
+    }
+
+    /**
+     * Format review model into a consistent JSON response.
+     */
+    private function formatReview(Review $rev, ?string $avatar): array
+    {
+        return [
+            'id'         => $rev->id,
+            'code'       => $rev->code,
+            'user_id'    => $rev->user_id,
+            'author'     => $rev->author,
+            'initials'   => $rev->initials,
+            'avatar'     => $avatar ? (str_starts_with($avatar, 'http') ? $avatar : asset('storage/' . $avatar)) : null,
+            'country'    => $rev->country,
+            'suite'      => $rev->suite,
+            'date'       => $rev->review_date,
+            'rating'     => (int) $rev->rating,
+            'categories' => is_array($rev->categories) ? $rev->categories : [$rev->categories],
+            'quote'      => $rev->quote,
+            'createdAt'  => $rev->created_at?->timestamp * 1000,
+        ];
     }
 }
