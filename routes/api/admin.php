@@ -11,11 +11,15 @@
 
 use App\Http\Controllers\Api\OperationsController;
 use App\Http\Controllers\Api\ReservationController;
+use App\Http\Controllers\Api\RoomController;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware(['auth:sanctum', 'role:admin,owner'])->group(function () {
     // Reservation status & payment updates
     Route::patch('/reservations/{id}', [ReservationController::class, 'updateStatus']);
+
+    // Housekeeping: Confirm Dirty room is cleaned (Dirty -> Available)
+    Route::patch('/rooms/{id}/clean', [RoomController::class, 'markCleaned']);
 
     // Guest service requests management
     Route::get('/requests', [OperationsController::class, 'listRequests']);

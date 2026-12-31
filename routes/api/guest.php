@@ -29,8 +29,9 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/profile/verify-email-otp', [ProfileController::class, 'verifyEmailOtp'])
         ->middleware('throttle:10,1');
 
-    // Reservations list (Guests see their own; Admin/Owner see all)
+    // Reservations (Guests see & cancel their own; Admin/Owner see all)
     Route::get('/reservations', [ReservationController::class, 'index']);
+    Route::post('/reservations/{id}/cancel', [ReservationController::class, 'cancel']);
 
     // Guest Reviews CRUD
     Route::post('/reviews', [ReviewController::class, 'store']);
