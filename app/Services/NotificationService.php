@@ -1,16 +1,22 @@
 <?php
 
 /**
- * Shared helper so booking, service, inquiry, and profile controllers create
- * consistent database notifications without duplicating insert logic.
+ * app/Services/NotificationService.php
+ * --------------------------------------------------------------------------
+ * Shared helper so booking, service, inquiry, chat, and profile controllers
+ * create consistent database notifications via Eloquent ORM.
+ * --------------------------------------------------------------------------
  */
 
 namespace App\Services;
 
-use Illuminate\Support\Facades\DB;
+use App\Models\Notification;
 
 class NotificationService
 {
+    /**
+     * Persist a new unread notification for the target user.
+     */
     public static function createForUser(
         ?int $userId,
         string $type,
@@ -23,16 +29,14 @@ class NotificationService
             return;
         }
 
-        DB::table('notifications')->insert([
-            'user_id' => $userId,
-            'type' => $type,
-            'title' => $title,
-            'body' => $body,
+        Notification::create([
+            'user_id'     => $userId,
+            'type'        => $type,
+            'title'       => $title,
+            'body'        => $body,
             'target_page' => $targetPage,
-            'target_tab' => $targetTab,
-            'read_at' => null,
-            'created_at' => now(),
-            'updated_at' => now(),
+            'target_tab'  => $targetTab,
+            'read_at'     => null,
         ]);
     }
 }
