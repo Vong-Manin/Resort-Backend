@@ -1,20 +1,24 @@
 <?php
 
 /**
- * OwnerController.php
+ * app/Http/Controllers/Api/OwnerController.php
  * --------------------------------------------------------------------------
- * Provides financial analytics, staff directory, audit logs, and expense
- * management for the Property Owner Portal.
- * Note: Owner-only access is enforced at the route level via
- * middleware(['auth:sanctum', 'role:owner']) in routes/api/owner.php.
+ * Eloquent-powered financial analytics, staff directory, audit logs, and
+ * expense management for the Property Owner Portal.
+ * Protected by middleware(['auth:sanctum', 'role:owner']) in routes/api/owner.php.
  * --------------------------------------------------------------------------
  */
 
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\ActivityLog;
+use App\Models\Expense;
+use App\Models\Payroll;
+use App\Models\Reservation;
+use App\Models\Room;
+use App\Models\Staff;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 
 class OwnerController extends Controller
 {
@@ -24,29 +28,27 @@ class OwnerController extends Controller
      */
     public function analytics()
     {
-        $revenue = (float) DB::table('reservations')
-            ->where('status', '!=', 'Cancelled')
-            ->sum('total');
+        // Uses the actual `total_amount` column on the `reservations` table
+        $revenue = (float) Reservation::where('status', '!=', 'Cancelled')
+            ->sum('total_amount');
 
-        $expenses = (float) DB::table('expenses')->sum('amount');
-        $payrollPaid = (float) DB::table('payrolls')->where('status', 'Paid')->sum('net_amount');
+        $expenses = (float) Expense::sum('amount');
+        $payrollPaid = (float) Payroll::where('status', 'Paid')->sum('net_amount');
 
-        $totalRooms = DB::table('rooms')->count();
-        $occupiedRooms = DB::table('rooms')->where('status', 'Occupied')->count();
+        $totalRooms = Room::count();
+        $occupiedRooms = Room::where('status', 'Occupied')->count();
         $occupancyRate = $totalRooms > 0 ? round(($occupiedRooms / $totalRooms) * 100, 1) : 0;
 
-        $activeBookings = DB::table('reservations')
-            ->whereIn('status', ['Confirmed', 'Checked-In'])
-            ->count();
+        $activeBookings = Reservation::whereIn('status', ['Confirmed', 'Checked-In'])->count();
 
         return response()->json([
             'data' => [
-                'totalRevenue' => round($revenue, 2),
-                'totalExpenses' => round($expenses + $payrollPaid, 2),
-                'netProfit' => round($revenue - ($expenses + $payrollPaid), 2),
-                'totalRooms' => $totalRooms,
-                'occupiedRooms' => $occupiedRooms,
-                'occupancyRate' => $occupancyRate,
+                'totalRevenue'   => round($revenue, 2),
+                'totalExpenses'  => round($expenses + $payrollPaid, 2),
+                'netProfit'      => round($revenue - ($expenses + $payrollPaid), 2),
+                'totalRooms'     => $totalRooms,
+                'occupiedRooms'  => $occupiedRooms,
+                'occupancyRate'  => $occupancyRate,
                 'activeBookings' => $activeBookings,
             ],
         ]);
@@ -59,7 +61,7 @@ class OwnerController extends Controller
     public function listStaff()
     {
         return response()->json([
-            'data' => DB::table('staff')->orderBy('id')->get(),
+            'data' => Staff::orderBy('id')->get(),
         ]);
     }
 
@@ -70,7 +72,7 @@ class OwnerController extends Controller
     public function listLogs()
     {
         return response()->json([
-            'data' => DB::table('activity_logs')->orderByDesc('id')->limit(50)->get(),
+            'data' => ActivityLog::orderByDesc('id')->limit(50)->get(),
         ]);
     }
 
@@ -81,7 +83,7 @@ class OwnerController extends Controller
     public function listExpenses()
     {
         return response()->json([
-            'data' => DB::table('expenses')->orderByDesc('expense_date')->get(),
+            'data' => Expense::orderByDesc('expense_date')->get(),
         ]);
     }
 
@@ -93,19 +95,17 @@ class OwnerController extends Controller
     {
         $data = $request->validate([
             'expense_date' => ['required', 'date'],
-            'title' => ['required', 'string', 'max:160'],
-            'category' => ['required', 'string', 'max:80'],
-            'vendor' => ['nullable', 'string', 'max:120'],
-            'amount' => ['required', 'numeric', 'min:0'],
+            'title'        => ['required', 'string', 'max:160'],
+            'category'     => ['required', 'string', 'max:80'],
+            'vendor'       => ['nullable', 'string', 'max:120'],
+            'amount'       => ['required', 'numeric', 'min:0'],
         ]);
 
-        $id = DB::table('expenses')->insertGetId(array_merge($data, [
-            'code' => 'EXP-' . random_int(1000, 9999),
+        $expense = Expense::create(array_merge($data, [
+            'code'        => 'EXP-' . random_int(1000, 9999),
             'recorded_by' => $request->user()->id,
-            'created_at' => now(),
-            'updated_at' => now(),
         ]));
 
-        return response()->json(['data' => DB::table('expenses')->find($id)], 201);
+        return response()->json(['data' => $expense], 201);
     }
 }

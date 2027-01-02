@@ -1,18 +1,18 @@
 <?php
 
 /**
- * ChatController.php
+ * app/Http/Controllers/Api/ChatController.php
  * --------------------------------------------------------------------------
- * Real MySQL-backed messaging between Guests and Front Desk / Owner.
- * - Guests can only view and send messages in their own thread (`guest_id = user.id`).
- * - Admin / Owner endpoints are included and ready for the staff portal phase.
- * - Notifications are always dispatched to the OPPOSITE party, never to the sender.
+ * Eloquent-powered messaging between Guests and Front Desk / Owner.
+ * Notifications are always dispatched to the opposite party only.
  * --------------------------------------------------------------------------
  */
 
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\ChatMessage;
+use App\Models\User;
 use App\Services\NotificationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -30,7 +30,7 @@ class ChatController extends Controller
             return response()->json(['message' => 'Forbidden.'], 403);
         }
 
-        $rows = DB::table('chat_messages')
+        $rows = ChatMessage::query()
             ->join('users', 'chat_messages.guest_id', '=', 'users.id')
             ->select(
                 'users.id as guest_id',
@@ -49,8 +49,6 @@ class ChatController extends Controller
 
     /**
      * Fetch message history for a conversation and mark incoming messages as read.
-     * - Guest: automatically scoped to their own user ID.
-     * - Admin/Owner: pass {guestId} to inspect a specific guest thread.
      * Endpoint: GET /api/chat/messages/{guestId?}
      */
     public function messages(Request $request, ?int $guestId = null)
@@ -62,36 +60,33 @@ class ChatController extends Controller
             return response()->json(['data' => []]);
         }
 
-        // Mark messages sent by the other party as read
-        DB::table('chat_messages')
-            ->where('guest_id', $targetGuestId)
+        // Mark incoming messages from the other party as read
+        ChatMessage::where('guest_id', $targetGuestId)
             ->where('sender_id', '!=', $user->id)
             ->whereNull('read_at')
             ->update(['read_at' => now()]);
 
-        $messages = DB::table('chat_messages')
-            ->join('users', 'chat_messages.sender_id', '=', 'users.id')
-            ->where('chat_messages.guest_id', $targetGuestId)
-            ->select(
-                'chat_messages.*',
-                'users.name as sender_name',
-                'users.avatar as sender_avatar'
-            )
-            ->orderBy('chat_messages.id')
-            ->get();
+        $messages = ChatMessage::with('sender:id,name,avatar')
+            ->where('guest_id', $targetGuestId)
+            ->orderBy('id')
+            ->get()
+            ->map(fn (ChatMessage $msg) => array_merge($msg->toArray(), [
+                'sender_name'   => $msg->sender?->name,
+                'sender_avatar' => $msg->sender?->avatar,
+            ]));
 
         return response()->json(['data' => $messages]);
     }
 
     /**
-     * Send a new chat message and notify the opposite party in MySQL.
+     * Send a new chat message and notify the opposite party.
      * Endpoint: POST /api/chat/messages
      */
     public function send(Request $request)
     {
         $user = $request->user();
         $data = $request->validate([
-            'message' => ['required', 'string', 'max:2000'],
+            'message'  => ['required', 'string', 'max:2000'],
             'guest_id' => ['nullable', 'exists:users,id'],
         ]);
 
@@ -103,22 +98,17 @@ class ChatController extends Controller
         }
 
         $cleanMessage = trim($data['message']);
-        $id = DB::table('chat_messages')->insertGetId([
-            'guest_id' => $guestId,
-            'sender_id' => $user->id,
+        $created = ChatMessage::create([
+            'guest_id'    => $guestId,
+            'sender_id'   => $user->id,
             'sender_role' => $user->role,
-            'message' => $cleanMessage,
-            'read_at' => null,
-            'created_at' => now(),
-            'updated_at' => now(),
+            'message'     => $cleanMessage,
+            'read_at'     => null,
         ]);
 
         // Dispatch notification to the opposite party only
         if ($user->role === 'guest') {
-            $staffIds = DB::table('users')
-                ->whereIn('role', ['admin', 'owner'])
-                ->pluck('id');
-
+            $staffIds = User::whereIn('role', ['admin', 'owner'])->pluck('id');
             foreach ($staffIds as $staffId) {
                 NotificationService::createForUser(
                     $staffId,
@@ -140,16 +130,13 @@ class ChatController extends Controller
             );
         }
 
-        $created = DB::table('chat_messages')
-            ->join('users', 'chat_messages.sender_id', '=', 'users.id')
-            ->where('chat_messages.id', $id)
-            ->select(
-                'chat_messages.*',
-                'users.name as sender_name',
-                'users.avatar as sender_avatar'
-            )
-            ->first();
+        $created->load('sender:id,name,avatar');
 
-        return response()->json(['data' => $created], 201);
+        return response()->json([
+            'data' => array_merge($created->toArray(), [
+                'sender_name'   => $created->sender?->name,
+                'sender_avatar' => $created->sender?->avatar,
+            ]),
+        ], 201);
     }
 }
